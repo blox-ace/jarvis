@@ -1,0 +1,77 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git zip unzip openjdk-17-jdk autoconf libtool pkg-config zlib1g-dev libncurses-dev cmake libffi-dev libssl-dev automake
+
+      - name: Install Buildozer
+        run: |
+          pip install --upgrade pip
+          pip install buildozer cython==0.29.33
+
+      - name: Fix buildozer.spec and Buildozer code
+        run: |
+          python3 - << 'EOF'
+          import re, os, buildozer
+
+          with open('buildozer.spec', 'r', encoding='utf-8') as f:
+              content = f.read()
+
+          for key in ['requirements', 'android.permissions', 'android.build_tools_version', 'android.accept_sdk_license', 'title', 'package.name']:
+              content = re.sub(rf'^.*{re.escape(key)}\s*=.*$', '', content, flags=re.M)
+
+          insert = (
+              "requirements = python3,kivy,plyer,pyjnius\n"
+              "title = Jarvis\n"
+              "package.name = jarvis\n"
+              "android.permissions = INTERNET,RECORD_AUDIO,POST_NOTIFICATIONS\n"
+              "android.build_tools_version = 35.0.0\n"
+              "android.accept_sdk_license = True\n"
+          )
+          content = content.replace('[app]', '[app]\n' + insert, 1)
+          with open('buildozer.spec', 'w', encoding='utf-8') as f:
+              f.write(content)
+
+          bdir = os.path.dirname(buildozer.__file__)
+          for root, dirs, files in os.walk(bdir):
+              for fn in files:
+                  if fn.endswith('.py'):
+                      p = os.path.join(root, fn)
+                      with open(p, 'r', encoding='utf-8', errors='ignore') as f:
+                          s = f.read()
+                      if '38.0.0rc1' in s:
+                          s = s.replace('38.0.0rc1', '35.0.0')
+                          with open(p, 'w', encoding='utf-8') as f:
+                              f.write(s)
+          print('=== HEAD OF buildozer.spec ===')
+          print(open('buildozer.spec').read()[:800])
+          EOF
+
+      - name: Build APK
+        run: |
+          set +o pipefail
+          yes | buildozer -v android debug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-apk
+          path: bin/*.apk
