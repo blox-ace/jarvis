@@ -27,6 +27,12 @@ jobs:
           pip install --upgrade pip
           pip install buildozer cython==0.29.33
 
+      - name: Fix buildozer.spec for stable build-tools
+        run: |
+          sed -i 's/^.*android\.build_tools_version.*/android.build_tools_version = 35.0.0/' buildozer.spec
+          grep -q "^android.build_tools_version" buildozer.spec || echo "android.build_tools_version = 35.0.0" >> buildozer.spec
+          grep -q "^android.accept_sdk_license" buildozer.spec || echo "android.accept_sdk_license = True" >> buildozer.spec
+
       - name: Build APK
         run: |
           set +o pipefail
